@@ -118,12 +118,12 @@ public enum PreferencesTab: String, CaseIterable {
 public extension Notification.Name {
     /// Ask the AppDelegate (which owns the Sparkle updater) to check for updates.
     static let macStrokeCheckForUpdates = Notification.Name("MacStrokeCheckForUpdates")
-    /// Ask the AppDelegate to enter gesture-recording mode for the named rule
-    /// (userInfo: ["ruleName": String]).
+    /// Ask the AppDelegate to enter gesture-recording mode for the rule at a
+    /// row index (userInfo: ["ruleIndex": Int]).
     static let macStrokeRecordGesture = Notification.Name("MacStrokeRecordGesture")
     /// Leave gesture-recording mode without storing anything.
     static let macStrokeCancelRecordGesture = Notification.Name("MacStrokeCancelRecordGesture")
-    /// A screen-drawn stroke finished; userInfo carries ["ruleName": String,
+    /// A screen-drawn stroke finished; userInfo carries ["ruleIndex": Int,
     /// "points": [GesturePoint]] so an open rule editor can capture it too.
     static let macStrokeGestureDidRecord = Notification.Name("MacStrokeGestureDidRecord")
     /// Sparkle update settings changed in the About tab.
@@ -931,15 +931,11 @@ struct RulesTabView: View {
         undoExpiry = nil
     }
 
-    /// The table hands over a row index (original `preSetRuleGestureAtIndex:`);
-    /// the recording plumbing still addresses rules by name.
+    /// The table hands over a row index (original `preSetRuleGestureAtIndex:`),
+    /// which stays the rule's identity through the whole recording flow.
     private func drawGesture(row: Int) {
         guard ruleStore.rules.indices.contains(row) else { return }
-        drawGesture(ruleStore.rules[row].name)
-    }
-
-    private func drawGesture(_ ruleName: String) {
-        GestureRecordFlow.record(ruleName: ruleName, store: ruleStore)
+        GestureRecordFlow.record(ruleIndex: row, store: ruleStore)
     }
 
     /// Original bottom-bar button: multi-select running apps (AppPickerWindow-

@@ -1,10 +1,10 @@
-// 规则表窄窗自适应：六列按比例一起收，格子里的控件跟着列宽铺满，
+// 规则表窄窗自适应：五列按比例一起收，格子里的控件跟着列宽铺满，
 // 而不是保持建表时的固定帧、被表格边界切成两半。判据直接量列宽与控件帧，
 // 量的是 `RulesTable.makeTable()` + `RulesTableScrollView` 配出来的那一套 ——
 // 和真页面同一段代码。
 //
 // 只比「列宽总和 == 视口宽度」是不够的：NSTableView 给每列还加了一圈 intercell
-// 间隔和两侧留白（六列 117pt），列宽凑满视口时最后一列连同表头会顶出去。
+// 间隔和两侧留白（五列 100pt），列宽凑满视口时最后一列连同表头会顶出去。
 // 这里量 `rect(ofColumn:)` / `headerRect(ofColumn:)`，看的是真正画出来的边界。
 import XCTest
 import AppKit
@@ -18,9 +18,9 @@ final class RulesTableNarrowWindowTests: XCTestCase {
     /// 默认窗口 900pt 宽时表格视口实测 643pt。
     private let defaultWindowTableWidth: CGFloat = 643
 
-    /// 建表时的六列宽度与下限（与 `Coordinator.makeColumns()` 同一张表）。
-    private let defaultWidths: [CGFloat] = [84, 98, 96, 104, 138.8515625, 221]
-    private let minimumWidths: [CGFloat] = [84, 70, 78, 74, 50, 82]
+    /// 建表时的五列宽度与下限（与 `Coordinator.makeColumns()` 同一张表）。
+    private let defaultWidths: [CGFloat] = [84, 96, 104, 138.8515625, 221]
+    private let minimumWidths: [CGFloat] = [84, 78, 74, 50, 82]
 
     private func makeStore() -> (RuleStore, URL) {
         let url = FileManager.default.temporaryDirectory
@@ -78,19 +78,28 @@ final class RulesTableNarrowWindowTests: XCTestCase {
         return container
     }
 
+    /// 用户点名删掉了「手势」（规则名）列（issue #79）：名字不参与匹配，
+    /// 改名入口一并去掉，规则做什么写进「说明」列即可。
+    @MainActor
+    func testTheRulesTableHasNoGestureNameColumn() {
+        let identifiers = RulesTable.Coordinator.makeColumns().map(\.identifier.rawValue)
+        XCTAssertEqual(identifiers, ["Gesture_Image", "Type", "Action", "Filter", "Note"],
+                       "列集合变了：要么名称列又回来了，要么顺序动了")
+    }
+
     /// 分配算法本身：放得下等比分、触底的列钉在下限、再窄就整套最小值。
     func testColumnWidthAllocationRespectsMinimumsAndTotals() {
-        // 真实可用宽度 = 视口 - AppKit 给六列固定留的 117pt。
-        let shrunk = RulesTable.fittedColumnWidths(available: narrowTableWidth - 117,
+        // 真实可用宽度 = 视口 - AppKit 给五列固定留的 100pt。
+        let shrunk = RulesTable.fittedColumnWidths(available: narrowTableWidth - 100,
                                                    defaults: defaultWidths,
                                                    minima: minimumWidths)
-        XCTAssertEqual(shrunk.reduce(0, +), narrowTableWidth - 117, accuracy: 1,
+        XCTAssertEqual(shrunk.reduce(0, +), narrowTableWidth - 100, accuracy: 1,
                        "列宽总和没铺满可用宽度：右侧会空一条")
         for (width, minimum) in zip(shrunk, minimumWidths) {
             XCTAssertGreaterThanOrEqual(width, minimum - 0.5, "\(width) 低于下限 \(minimum)")
         }
 
-        let floor = RulesTable.fittedColumnWidths(available: 400,
+        let floor = RulesTable.fittedColumnWidths(available: 300,
                                                   defaults: defaultWidths,
                                                   minima: minimumWidths)
         XCTAssertEqual(floor, minimumWidths, "比最小值之和还窄时不该继续压列")
@@ -99,7 +108,7 @@ final class RulesTableNarrowWindowTests: XCTestCase {
                                                   defaults: defaultWidths,
                                                   minima: minimumWidths)
         XCTAssertEqual(grown.reduce(0, +), 1000, accuracy: 1,
-                       "窗口变宽时六列没跟着铺满")
+                       "窗口变宽时五列没跟着铺满")
     }
 
     @MainActor
@@ -125,7 +134,7 @@ final class RulesTableNarrowWindowTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(shrunk, 3,
                                     "只收了一两列，其余列还是建表时的宽：\(columns.map(\.width))")
 
-        // 描述列不该被最先压到下限 —— 六列一起分掉差额。
+        // 描述列不该被最先压到下限 —— 五列一起分掉差额。
         XCTAssertGreaterThan(column("Note", in: table).width, 82)
 
         for column in columns {
@@ -134,7 +143,7 @@ final class RulesTableNarrowWindowTests: XCTestCase {
         }
     }
 
-    /// 默认窗口（900pt）下六列左右都留在视口里：这是窄窗问题的原始现场。
+    /// 默认窗口（900pt）下五列左右都留在视口里：这是窄窗问题的原始现场。
     @MainActor
     func testDefaultWindowKeepsTheLastHeaderInsideTheViewport() {
         let (_, table, scroll, url) = makeTable(width: defaultWindowTableWidth)

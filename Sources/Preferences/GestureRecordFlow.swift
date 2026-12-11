@@ -12,7 +12,7 @@ import GestureEngine
 import RuleEngine
 import Storage
 
-enum GestureRecordFlow {
+public enum GestureRecordFlow {
     /// 冲突提示的出口与起手键来源。留成接缝（不是 private）：桩件里弹不出系统通知，
     /// 也不该去动用户真实偏好，判据只能直接调 `applyInstantGesture` 再看这两格。
     static var conflictNotifier: (String) -> Void = { postMacStrokeNotification($0) }
@@ -21,14 +21,20 @@ enum GestureRecordFlow {
             ?? StorageDefaults.gestureTriggerButton
     }
 
-    /// Enter screen-recording mode for the given rule and show the original
-    /// "Draw Gesture!" alert with its preset-gesture combo box
+    /// Enter screen-recording mode for the rule at `ruleIndex` and show the
+    /// original "Draw Gesture!" alert with its preset-gesture combo box
     /// (AppPrefsWindowController.m preSetRuleGestureAtIndex / alertModal…).
-    static func record(ruleName: String, store: RuleStore) {
+    ///
+    /// The row index — not the name — is the rule's identity all the way
+    /// through this flow, exactly like the original's `settingRuleIndex`.
+    /// Names are not unique (every freshly added rule is called "Double click
+    /// Modify"), so a name lookup would land on an older rule and silently
+    /// redraw that one instead (issue #79).
+    static func record(ruleIndex: Int, store: RuleStore) {
         NotificationCenter.default.post(
             name: .macStrokeRecordGesture,
             object: nil,
-            userInfo: ["ruleName": ruleName]
+            userInfo: ["ruleIndex": ruleIndex]
         )
 
         // A gesture drawn on the live overlay saves itself and closes the picker,
@@ -50,9 +56,9 @@ enum GestureRecordFlow {
         NotificationCenter.default.post(name: .macStrokeCancelRecordGesture, object: nil)
         let applied: Bool
         if let instant = preset.instant {
-            applied = applyInstantGesture(instant, toRuleNamed: ruleName, store: store)
+            applied = applyInstantGesture(instant, toRuleAt: ruleIndex, store: store)
         } else {
-            applied = applyPresetGesture(preset.name, toRuleNamed: ruleName, store: store)
+            applied = applyPresetGesture(preset.name, toRuleAt: ruleIndex, store: store)
         }
         guard applied else { return }
         postMacStrokeNotification(L("Gesture draw complete!"))
@@ -66,9 +72,10 @@ enum GestureRecordFlow {
     /// 这一手，判据只能直接调它（见 WheelRuleGestureFlowTests）。
     @discardableResult
     static func applyInstantGesture(
-        _ gesture: InstantGesture, toRuleNamed ruleName: String, store ruleStore: RuleStore
+        _ gesture: InstantGesture, toRuleAt index: Int, store ruleStore: RuleStore
     ) -> Bool {
-        guard let old = ruleStore.rule(named: ruleName) else { return false }
+        guard ruleStore.rules.indices.contains(index) else { return false }
+        let old = ruleStore.rules[index]
         let newRule = Rule(
             name: old.name,
             description: old.description,
@@ -83,7 +90,8 @@ enum GestureRecordFlow {
             spareActions: old.spareActions,
             instantGesture: gesture
         )
-        ruleStore.update(newRule)
+        ruleStore.rules[index] = newRule
+        ruleStore.save()
         NotificationCenter.default.post(name: .macStrokeRuleStoreDidChange, object: nil)
         warnIfConflicting(gesture)
         return true
@@ -100,14 +108,16 @@ enum GestureRecordFlow {
 
     /// Map a combo title ("M", "M Revered", "┏"…) to a preset template and
     /// write it into the rule (original: preGestureSelectionChanged:).
-    private static func applyPresetGesture(
-        _ title: String, toRuleNamed ruleName: String, store ruleStore: RuleStore
+    /// 模块内可见：与 `applyInstantGesture` 同理，判据直接调它。
+    @discardableResult
+    static func applyPresetGesture(
+        _ title: String, toRuleAt index: Int, store ruleStore: RuleStore
     ) -> Bool {
         // Only titles the original picker actually offers may be applied.
         guard let entry = GestureTemplateProvider.shared.presetPickerEntries
             .first(where: { $0.name == title }) else { return false }
-        guard let idx = ruleStore.rules.firstIndex(where: { $0.name == ruleName }) else { return false }
-        let old = ruleStore.rules[idx]
+        guard ruleStore.rules.indices.contains(index) else { return false }
+        let old = ruleStore.rules[index]
         let template = GestureTemplate(from: entry.stroke, name: entry.name)
         let newRule = Rule(
             name: old.name,
@@ -122,7 +132,35 @@ enum GestureRecordFlow {
             filterType: old.filterType,
             spareActions: old.spareActions
         )
-        ruleStore.update(newRule)
+        ruleStore.rules[index] = newRule
+        ruleStore.save()
+        NotificationCenter.default.post(name: .macStrokeRuleStoreDidChange, object: nil)
+        return true
+    }
+
+    /// 屏幕上画完的那一笔写回规则（原版 `setRuleData` → `setGestureData:atIndex:`）。
+    /// 行号是唯一身份，同名规则再多也只动点中的那一条（issue #79）。
+    @discardableResult
+    public static func applyDrawnStroke(
+        _ points: [GesturePoint], toRuleAt index: Int, store ruleStore: RuleStore
+    ) -> Bool {
+        guard ruleStore.rules.indices.contains(index) else { return false }
+        let old = ruleStore.rules[index]
+        let newRule = Rule(
+            name: old.name,
+            description: old.description,
+            template: GestureTemplate(points: points, name: "Recorded"),
+            minSimilarityScore: old.minSimilarityScore,
+            action: old.action,
+            note: old.note,
+            isEnabled: old.isEnabled,
+            triggerOnEveryMatch: old.triggerOnEveryMatch,
+            filter: old.filter,
+            filterType: old.filterType,
+            spareActions: old.spareActions
+        )
+        ruleStore.rules[index] = newRule
+        ruleStore.save()
         NotificationCenter.default.post(name: .macStrokeRuleStoreDidChange, object: nil)
         return true
     }

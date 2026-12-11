@@ -172,15 +172,15 @@ final class RuleCellContainer: NSView {
     }
 }
 
-/// 规则表的滚动容器：窗口变窄时按比例收六列（到各自下限为止），再窄才横向滚。
+/// 规则表的滚动容器：窗口变窄时按比例收五列（到各自下限为止），再窄才横向滚。
 ///
 /// 列宽不交给 `NSTableView` 自己收：`.uniformColumnAutoresizingStyle` 只在表格
 /// **变宽**时分摊多出来的宽度，视口比列宽总和窄时表格保持建表宽度（2026-11-04
-/// 实测：544pt 视口下六列仍是 741.85pt，最后一列直接落到视口外）。这里按可视宽度
-/// 算一次列宽，再把表格宽度对到总和，横向滚动条只在六列触底后出现。
+/// 实测：544pt 视口下五列仍是 644pt，最后一列直接落到视口外）。这里按可视宽度
+/// 算一次列宽，再把表格宽度对到总和，横向滚动条只在五列触底后出现。
 ///
 /// 分配前要扣掉 AppKit 给每列加的那圈余量：表格的每列帧是「列宽 + intercell
-/// 间隔」，外加左右留白，六列实测多出 117pt。只按列宽总和去凑视口，最后一列
+/// 间隔」，外加左右留白，五列实测多出 100pt。只按列宽总和去凑视口，最后一列
 /// 连同表头会顶出可视区（2026-11-04 实拍 563pt 视口下表头只剩一个 “D”）。
 final class RulesTableScrollView: NSScrollView {
     private weak var rulesTable: NSTableView?
@@ -258,7 +258,7 @@ struct RulesTable: NSViewRepresentable {
         table.usesAlternatingRowBackgroundColors = true
         // 列宽不交给 NSTableView 自己做：`.uniformColumnAutoresizingStyle` 只在表格
         // 变宽时分摊多出来的宽度，视口比列宽总和窄时它保持建表宽度（实测 544pt
-        // 视口下六列仍是 741.85pt，最后一列落到视口外）。改由滚动容器统一记账。
+        // 视口下五列仍是 644pt，最后一列落到视口外）。改由滚动容器统一记账。
         table.columnAutoresizingStyle = .noColumnAutoresizing
         table.autoresizingMask = [.width]
         table.allowsMultipleSelection = false
@@ -289,7 +289,7 @@ struct RulesTable: NSViewRepresentable {
 }
 
 extension RulesTable {
-    /// 把六列分配到可视宽度里：放得下就按建表宽度等比缩放；比例分法让窄列先
+    /// 把五列分配到可视宽度里：放得下就按建表宽度等比缩放；比例分法让窄列先
     /// 触底，触底的列钉在最小值，剩下的宽度再按比例分给其余列；视口比所有
     /// 最小值之和还窄时就返回最小值（调用方据此把表格撑开、横向滚动）。
     static func fittedColumnWidths(available: CGFloat,
@@ -353,12 +353,13 @@ extension RulesTable {
 
         static func makeColumns() -> [NSTableColumn] {
             // minWidth 取「这一格里的控件再小就没法用」的下限：手势缩略图固定
-            // 84pt 见方，手势名和动作类型下拉要露全「PageDown」「Hot Key」，
-            // 文本框至少要露出几个字。六列最小值 438pt + AppKit 的列间余量
-            // 117pt = 555pt，塞进最小窗口下的表格视口（实测 563pt）；再窄才横向滚。
+            // 84pt 见方，动作类型下拉要露全「PageDown」「Hot Key」，
+            // 文本框至少要露出几个字。五列最小值 368pt + AppKit 的列间余量
+            // 100pt = 468pt，塞进最小窗口下的表格视口（实测 563pt）；再窄才横向滚。
+            // 用户点名删掉「手势」（规则名）这一列（issue #79 讨论）：名字不参与
+            // 匹配，改名入口也一并没了，说明列足够写清每条规则做什么。
             let specs: [(identifier: String, title: String, width: Double, minWidth: Double)] = [
                 ("Gesture_Image", L("Image"), 84, 84),
-                ("Gesture", L("Gesture"), 98, 70),
                 ("Type", L("Type"), 96, 78),
                 ("Action", L("Action"), 104, 74),
                 ("Filter", L("Filter"), 138.8515625, 50),
@@ -449,7 +450,7 @@ extension RulesTable {
             switch identifier {
             case "Gesture_Image":
                 addGestureCell(to: container, rule: rule, row: row)
-            case "Gesture", "Filter", "Note":
+            case "Filter", "Note":
                 addTextCell(to: container, identifier: identifier, rule: rule, row: row)
             case "Type":
                 addTypeCell(to: container, rule: rule, row: row)
@@ -494,19 +495,8 @@ extension RulesTable {
         }
 
         private func addTextCell(to container: RuleCellContainer, identifier: String, rule: Rule, row: Int) {
-            let width: CGFloat
-            let value: String
-            switch identifier {
-            case "Gesture":
-                width = 100
-                value = rule.name
-            case "Filter":
-                width = 160
-                value = rule.filter
-            default:
-                width = 400
-                value = rule.note
-            }
+            let width: CGFloat = identifier == "Filter" ? 160 : 400
+            let value = identifier == "Filter" ? rule.filter : rule.note
             let field = makeField(identifier: identifier, value: value, row: row, width: width)
             container.addSubview(field)
             container.stretchable = field
@@ -638,8 +628,6 @@ extension RulesTable {
             let row = control.tag
             let value = (control as? NSTextField)?.stringValue ?? ""
             switch identifier {
-            case "Gesture":
-                write(row) { $0.renamed(to: value) }
             case "Filter":
                 // Original setWildFilter:atIndex: also forces the type back to wildcard.
                 write(row) { $0.withFilter(value) }
@@ -743,10 +731,6 @@ extension RulesTable {
 /// own slot of the original rule dictionary, so editing one never touches the
 /// values held for the other action types.
 private extension Rule {
-    func renamed(to newName: String) -> Rule {
-        copying(name: newName)
-    }
-
     func withNote(_ value: String) -> Rule {
         copying(note: value)
     }
@@ -798,12 +782,12 @@ private extension Rule {
         return copying(action: action, spare: spare)
     }
 
-    func copying(name newName: String? = nil, note newNote: String? = nil,
+    func copying(note newNote: String? = nil,
                  filter newFilter: String? = nil, filterType newFilterType: String? = nil,
                  action newAction: RuleAction? = nil,
                  spare newSpare: RuleSpareActions? = nil) -> Rule {
         Rule(
-            name: newName ?? name,
+            name: name,
             description: description,
             template: template,
             minSimilarityScore: minSimilarityScore,

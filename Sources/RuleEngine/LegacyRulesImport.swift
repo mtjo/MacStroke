@@ -137,9 +137,10 @@ extension RuleStore {
         return (imported, dropped)
     }
 
-    /// This build addresses rules by name (`update` and `replace(named:with:)`
-    /// both look one up), while the old "+" button let the same direction repeat
-    /// — two rows with one name would edit each other. Suffix the later ones.
+    /// The pre-3.0 build addressed rules by name (`update` and
+    /// `replace(named:with:)` both looked one up), while the old "+" button let
+    /// the same direction repeat — two rows with one name would edit each other.
+    /// Keep suffixing the later ones so the imported list still tells them apart.
     private static func uniqueDirection(_ name: String, seen: inout Set<String>) -> String {
         var candidate = name
         var suffix = 2

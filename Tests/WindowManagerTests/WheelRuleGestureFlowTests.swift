@@ -61,7 +61,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: url) }
 
         let applied = GestureRecordFlow.applyInstantGesture(.wheelDown,
-                                                            toRuleNamed: "滚轮待换",
+                                                            toRuleAt: 0,
                                                             store: store)
         XCTAssertTrue(applied)
         let rule = try XCTUnwrap(store.rule(named: "滚轮待换"))
@@ -77,7 +77,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         let (store, url) = makeStore(rules: [old])
         defer { try? FileManager.default.removeItem(at: url) }
 
-        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleNamed: old.name, store: store)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleAt: 0, store: store)
 
         let rule = try XCTUnwrap(store.rule(named: old.name))
         XCTAssertEqual(rule.description, old.description)
@@ -98,7 +98,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
                                              drawnRule(name: "第三条")])
         defer { try? FileManager.default.removeItem(at: url) }
 
-        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleNamed: "第二条", store: store)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleAt: 1, store: store)
 
         XCTAssertEqual(store.rules.count, 3, "名单变长了：换档成了追加")
         XCTAssertEqual(store.rules.map(\.name), ["第一条", "第二条", "第三条"])
@@ -119,14 +119,14 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         ) { _ in fired += 1 }
         defer { NotificationCenter.default.removeObserver(token) }
 
-        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleNamed: "滚轮待换", store: store)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleAt: 0, store: store)
         XCTAssertEqual(fired, 1, "换档后没通知（或通知了多次）：表格与运行时缓存会跟库不同步")
     }
 
-    /// 名字查不到时必须**什么都不动**并返回 false：面板那头的 `guard applied else { return }`
+    /// 行号越界时必须**什么都不动**并返回 false：面板那头的 `guard applied else { return }`
     /// 靠这个决定是否弹「画好了」的提示。
     @MainActor
-    func testAnUnknownRuleNameChangesNothingAndReportsFalse() throws {
+    func testAnOutOfRangeRowChangesNothingAndReportsFalse() throws {
         let (store, url) = makeStore(rules: [drawnRule()])
         defer { try? FileManager.default.removeItem(at: url) }
 
@@ -137,13 +137,55 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         defer { NotificationCenter.default.removeObserver(token) }
 
         let applied = GestureRecordFlow.applyInstantGesture(.wheelUp,
-                                                            toRuleNamed: "名单里没这条",
+                                                            toRuleAt: 5,
                                                             store: store)
         XCTAssertFalse(applied)
         XCTAssertEqual(fired, 0, "没改成任何东西却发了通知")
         let rule = try XCTUnwrap(store.rule(named: "滚轮待换"))
         XCTAssertNil(rule.instantGesture)
-        XCTAssertEqual(rule.template.points.count, 2, "查不到名字把别人的轨迹清了")
+        XCTAssertEqual(rule.template.points.count, 2, "越界把别人的轨迹清了")
+    }
+
+    // MARK: - issue #79 同名规则按行号寻址
+
+    /// 新建规则的默认名全都一样（"Double click Modify"），所以名字不能当身份。
+    /// 给第二行录手势必须只改第二行 —— 按名字找会命中第一行，用户看到的是
+    /// 「点新建那行画手势，改的却是上面那条」（issue #79）。
+    @MainActor
+    func testRecordingIntoOneOfTwoSameNamedRulesTouchesOnlyThatRow() throws {
+        let placeholder = "Double click Modify"
+        let (store, url) = makeStore(rules: [drawnRule(name: placeholder),
+                                             blankRule(name: placeholder)])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let untouched = store.rules[0].template.points
+        let points = [GesturePoint(x: 0.1, y: 0.1), GesturePoint(x: 0.9, y: 0.9)]
+
+        XCTAssertTrue(GestureRecordFlow.applyDrawnStroke(points, toRuleAt: 1, store: store))
+
+        XCTAssertEqual(store.rules[0].template.points, untouched,
+                       "上面那条同名规则被改掉了：手绘画笔写错了行")
+        XCTAssertEqual(store.rules[1].template.points, points,
+                       "点中的那一行没拿到画出来的轨迹")
+        XCTAssertEqual(store.rules[0].name, placeholder)
+        XCTAssertEqual(store.rules[1].name, placeholder)
+    }
+
+    /// 预设网格那一档同样按行号写回（issue #79 的「点击绘制手势」路径）。
+    @MainActor
+    func testPickingAPresetForOneOfTwoSameNamedRulesTouchesOnlyThatRow() throws {
+        let placeholder = "Double click Modify"
+        let (store, url) = makeStore(rules: [drawnRule(name: placeholder),
+                                             blankRule(name: placeholder)])
+        defer { try? FileManager.default.removeItem(at: url) }
+        let untouched = store.rules[0].template.points
+
+        XCTAssertTrue(GestureRecordFlow.applyPresetGesture("M", toRuleAt: 1, store: store))
+
+        XCTAssertEqual(store.rules[0].template.points, untouched,
+                       "预设写进了上面那条同名规则")
+        XCTAssertFalse(store.rules[1].template.points.isEmpty,
+                       "点中的那一行没拿到预设轨迹")
+        XCTAssertEqual(store.rules[1].template.name, "M")
     }
 
     /// 换档要落盘：偏好窗口一关就重建 store，读不回来等于没配。
@@ -152,7 +194,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         let (store, url) = makeStore(rules: [drawnRule()])
         defer { try? FileManager.default.removeItem(at: url) }
 
-        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleNamed: "滚轮待换", store: store)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleAt: 0, store: store)
 
         let reloaded = RuleStore(storageURL: url)
         let rule = try XCTUnwrap(reloaded.rule(named: "滚轮待换"))
@@ -180,7 +222,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         GestureRecordFlow.conflictNotifier = { messages.append($0) }
 
         XCTAssertTrue(GestureRecordFlow.applyInstantGesture(.middleClick,
-                                                            toRuleNamed: "滚轮待换", store: store))
+                                                            toRuleAt: 0, store: store))
 
         let message = try XCTUnwrap(messages.first,
                                     "中键既是起手键又被选成瞬时档，没给用户任何提醒")
@@ -209,7 +251,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         // 滚轮两档没有按键编号，永不可能与起手键撞；侧键 3/4 也不是 2。
         for gesture in [InstantGesture.wheelUp, .wheelDown, .backClick, .forwardClick] {
             XCTAssertTrue(GestureRecordFlow.applyInstantGesture(gesture,
-                                                                toRuleNamed: "滚轮待换", store: store))
+                                                                toRuleAt: 0, store: store))
         }
         XCTAssertTrue(messages.isEmpty, "没撞车却提醒了：\(messages)")
     }
@@ -256,7 +298,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
     func testTheWheelRuleRowRendersTheGlyphCellNotTheDrawButton() throws {
         let (sourceStore, sourceURL) = makeStore(rules: [drawnRule(name: "滚轮条")])
         defer { try? FileManager.default.removeItem(at: sourceURL) }
-        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleNamed: "滚轮条", store: sourceStore)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleAt: 0, store: sourceStore)
         let wheel = try XCTUnwrap(sourceStore.rule(named: "滚轮条"))
 
         let (coordinator, table, _, url) = makeCoordinator(
@@ -294,7 +336,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
     func testDoubleClickingTheWheelCellAsksToRedrawThatRow() throws {
         let (store, url) = makeStore(rules: [drawnRule(name: "第一条"), drawnRule(name: "第二条")])
         defer { try? FileManager.default.removeItem(at: url) }
-        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleNamed: "第二条", store: store)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleAt: 1, store: store)
 
         var requested: [Int] = []
         let (coordinator, table, _, tableURL) = makeCoordinator(rules: store.rules,
@@ -334,43 +376,15 @@ final class WheelRuleGestureFlowTests: XCTestCase {
         coordinator.reloadIfNeeded()
         XCTAssertEqual(table.reloadCount, 1, "名单一个字没变也重建：下面的计数不作数")
 
-        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleNamed: "滚轮待换", store: store)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleAt: 0, store: store)
         coordinator.reloadIfNeeded()
         XCTAssertEqual(table.reloadCount, 2,
                        "只换了滚轮档没让表格重建：签名里没计入 instantGesture")
 
-        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleNamed: "滚轮待换", store: store)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleAt: 0, store: store)
         coordinator.reloadIfNeeded()
         XCTAssertEqual(table.reloadCount, 3, "上滚换下滚不重建：屏幕上还是上一个方向的图标")
         XCTAssertTrue(requested.isEmpty)
-    }
-
-    /// 就地改名字（走 `controlTextDidEndEditing` 这条真委派，不直接调内部的 copying）
-    /// 之后，滚轮档必须还在。`Rule.copying` 的 `instantGesture` 入参默认是 nil，
-    /// 少透传一次就等于「改个名字把这条规则退回成轨迹规则」，而名单上看不出来。
-    @MainActor
-    func testRenamingAWheelRuleFromTheTableKeepsTheWheelTier() throws {
-        let (sourceStore, sourceURL) = makeStore(rules: [drawnRule(name: "滚轮条")])
-        defer { try? FileManager.default.removeItem(at: sourceURL) }
-        _ = GestureRecordFlow.applyInstantGesture(.wheelUp, toRuleNamed: "滚轮条", store: sourceStore)
-        let wheel = try XCTUnwrap(sourceStore.rule(named: "滚轮条"))
-
-        let (coordinator, _, store, url) = makeCoordinator(rules: [wheel], drawRequests: { _ in })
-        defer { try? FileManager.default.removeItem(at: url) }
-
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 100, height: 22))
-        field.identifier = NSUserInterfaceItemIdentifier("Gesture")
-        field.tag = 0
-        field.stringValue = "改过名"
-        coordinator.controlTextDidEndEditing(
-            Notification(name: NSControl.textDidEndEditingNotification, object: field))
-
-        let edited = try XCTUnwrap(store.rule(named: "改过名"))
-        XCTAssertEqual(edited.name, "改过名", "改动压根没落地：后面的判据不作数")
-        XCTAssertEqual(edited.instantGesture, .wheelUp, "改个名字把滚轮档顶掉了")
-        XCTAssertTrue(edited.template.points.isEmpty, "改名把旧轨迹又带回来了")
-        XCTAssertEqual(RuleStore(storageURL: url).rule(named: "改过名")?.instantGesture, .wheelUp,
-                       "档位只在内存里留住，重开偏好窗口就退成轨迹规则")
     }
 
     /// 就地换动作类型（Type 那一列的下拉）同样不许把滚轮档顶掉 —— 这一格是「手势来源」
@@ -379,7 +393,7 @@ final class WheelRuleGestureFlowTests: XCTestCase {
     func testSwitchingTheActionTypeOfAWheelRuleKeepsTheWheelTier() throws {
         let (sourceStore, sourceURL) = makeStore(rules: [drawnRule(name: "滚轮条")])
         defer { try? FileManager.default.removeItem(at: sourceURL) }
-        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleNamed: "滚轮条", store: sourceStore)
+        _ = GestureRecordFlow.applyInstantGesture(.wheelDown, toRuleAt: 0, store: sourceStore)
         let wheel = try XCTUnwrap(sourceStore.rule(named: "滚轮条"))
 
         let (coordinator, table, store, url) = makeCoordinator(rules: [wheel], drawRequests: { _ in })

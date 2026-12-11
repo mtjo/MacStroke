@@ -216,7 +216,10 @@ struct ScreenshotTabView: View {
         if ruleStore.installScreenshotRule() {
             NotificationCenter.default.post(name: .macStrokeRuleStoreDidChange, object: nil)
         }
-        GestureRecordFlow.record(ruleName: RuleStore.screenshotRuleName, store: ruleStore)
+        // 录制链路按行号寻址（issue #79）；截图规则靠名字唯一，这里现查一次行号。
+        guard let index = ruleStore.rules.firstIndex(where: { $0.name == RuleStore.screenshotRuleName })
+        else { return }
+        GestureRecordFlow.record(ruleIndex: index, store: ruleStore)
     }
 
     private func removeGesture() {

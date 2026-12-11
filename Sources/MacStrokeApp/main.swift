@@ -33,12 +33,12 @@ import Sparkle
 
 /// Notifications used between the preferences UI and the running capture chain.
 public extension Notification.Name {
-    /// Ask the AppDelegate to enter gesture-recording mode for the named rule
-    /// (userInfo: ["ruleName": String]).
+    /// Ask the AppDelegate to enter gesture-recording mode for the rule at a
+    /// row index (userInfo: ["ruleIndex": Int]).
     static let macStrokeRecordGesture = Notification.Name("MacStrokeRecordGesture")
     /// Leave gesture-recording mode without storing anything.
     static let macStrokeCancelRecordGesture = Notification.Name("MacStrokeCancelRecordGesture")
-    /// A screen-drawn stroke finished; userInfo carries ["ruleName": String,
+    /// A screen-drawn stroke finished; userInfo carries ["ruleIndex": Int,
     /// "points": [GesturePoint]] so an open rule editor can capture it too.
     static let macStrokeGestureDidRecord = Notification.Name("MacStrokeGestureDidRecord")
 }
@@ -686,50 +686,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     // MARK: - Gesture recording (Draw Gesture flow)
 
     @objc private func recordGesture(_ notification: Notification) {
-        guard let ruleName = notification.userInfo?["ruleName"] as? String else { return }
+        guard let ruleIndex = notification.userInfo?["ruleIndex"] as? Int else { return }
         // The rule editor keeps the drawn path in its own form state and only
         // writes it on Save, so a cancelled edit must not touch the store.
         let deferStoreUpdate = (notification.userInfo?["deferStoreUpdate"] as? Bool) ?? false
-        pendingRecordRuleName = ruleName
+        pendingRecordRuleIndex = ruleIndex
         canvasManager?.isRecordingGesture = true
         canvasManager?.onGestureRecorded = { [weak self] points in
-            guard let self = self, let name = self.pendingRecordRuleName else { return }
-            var stroke = Stroke(capacity: points.count)
-            for p in points { stroke.addPoint(p) }
-            let template = GestureTemplate(from: stroke, name: "Recorded")
+            guard let self = self, let index = self.pendingRecordRuleIndex else { return }
+            // 行号是规则身份：原版 `settingRuleIndex` 同样只认行号，同名规则
+            // （新建后都叫同一个默认名）不会互相顶掉（issue #79）。
             NotificationCenter.default.post(
                 name: .macStrokeGestureDidRecord,
                 object: nil,
-                userInfo: ["ruleName": name, "points": stroke.points])
-            if !deferStoreUpdate, let store = self.ruleStore, let old = store.rule(named: name) {
-                let newRule = Rule(
-                    name: old.name,
-                    description: old.description,
-                    template: template,
-                    minSimilarityScore: old.minSimilarityScore,
-                    action: old.action,
-                    note: old.note,
-                    isEnabled: old.isEnabled,
-                    triggerOnEveryMatch: old.triggerOnEveryMatch,
-                    filter: old.filter,
-                    filterType: old.filterType,
-                    spareActions: old.spareActions
-                )
-                store.update(newRule)
-                // Notify the UI to refresh.
-                NotificationCenter.default.post(name: .macStrokeRuleStoreDidChange, object: nil)
+                userInfo: ["ruleIndex": index, "points": points])
+            if !deferStoreUpdate, let store = self.ruleStore {
+                GestureRecordFlow.applyDrawnStroke(points, toRuleAt: index, store: store)
             }
-            self.pendingRecordRuleName = nil
+            self.pendingRecordRuleIndex = nil
             self.canvasManager?.onGestureRecorded = nil
         }
     }
 
     @objc private func cancelRecordGesture() {
-        pendingRecordRuleName = nil
+        pendingRecordRuleIndex = nil
         canvasManager?.isRecordingGesture = false
         canvasManager?.onGestureRecorded = nil
     }
-    private var pendingRecordRuleName: String?
+    private var pendingRecordRuleIndex: Int?
 
     // MARK: - Notifications
 
