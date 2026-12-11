@@ -532,4 +532,17 @@
       <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
     </item>
   </channel>
+  <channel>
+    <title>MacStroke Changelog</title>
+    <link>https://raw.githubusercontent.com/mtjo/MacStroke/release/AppCast.xml</link>
+    <description>Most recent changes with links to updates.</description>
+    <language>en</language>
+    <item>
+      <title>Version3.2.7</title>
+      <sparkle:releaseNotesLink>https://raw.githubusercontent.com/mtjo/MacStroke/release/Changelog/3.2.7.md</sparkle:releaseNotesLink>
+      <pubDate>2026-12-11 09:06:32 +0000</pubDate>
+      <enclosure url="https://github.com/mtjo/MacStroke/releases/download/3.2.7/MacStroke.zip" sparkle:version="3.2.7" sparkle:shortVersionString="3.2.7" length="5098824" type="application/octet-stream" sparkle:dsaSignature="MCwCFBZfcVoPOdLIpAgIM5UV3SJKkSC2AhQNq65vwVCpVxt2/Jim0118RXcBcA==" sparkle:edSignature="qHQP87E8qjwkv38mynYcU7FviGfLZPcNieWxRJqL6Hpth5IGEY37K7rYJo+46cBGPJ6iAA5SpgXgkSSNnYCOAA==" />
+      <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+    </item>
+  </channel>
 </rss>
