@@ -53,7 +53,7 @@ public final class ShortcutMonitor {
         }
 
         let callback: CGEventTapCallBack = { _, type, event, refcon in
-            guard let refcon = refcon else { return Unmanaged.passRetained(event) }
+            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
             let selfPtr = Unmanaged<ShortcutMonitor>.fromOpaque(refcon).takeUnretainedValue()
             return selfPtr.handleEvent(type: type, event: event)
         }
@@ -193,7 +193,8 @@ public final class ShortcutMonitor {
     /// compare flags while ignoring device-dependent low bits.
     private static let modifierMask: UInt = 0x1E_0000
 
-    private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    // CGEventTapCallBack 的原事件由系统持有并释放。原样放行时不能额外 retain。
+    func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // The system disables a tap after timeouts / user action; without
         // re-arming it the shortcut silently stops working. On these
         // notifications the `event` argument is a synthetic pseudo-event that
@@ -207,19 +208,19 @@ public final class ShortcutMonitor {
             NSLog("%@", "[ShortcutMonitor] Tap disabled by system (\(reason)), re-armed keyCode=\(keyCode.map(String.init) ?? "any")")
             return nil
         }
-        guard type == .keyDown else { return Unmanaged.passRetained(event) }
+        guard type == .keyDown else { return Unmanaged.passUnretained(event) }
 
         let eventKeyCode = UInt16(event.getIntegerValueField(.keyboardEventKeycode))
         let eventFlags = UInt(event.flags.rawValue)
 
         // Check if key code matches (a nil keyCode matches any key)
         if let expectedKeyCode = keyCode, eventKeyCode != expectedKeyCode {
-            return Unmanaged.passRetained(event)
+            return Unmanaged.passUnretained(event)
         }
 
         // Check if modifier flags match, ignoring device-dependent bits
         if (eventFlags & Self.modifierMask) != (flags & Self.modifierMask) {
-            return Unmanaged.passRetained(event)
+            return Unmanaged.passUnretained(event)
         }
 
         // Shortcut matched!
@@ -228,6 +229,6 @@ public final class ShortcutMonitor {
             self?.onShortcutDetected?()
         }
 
-        return consumesMatchedEvent ? nil : Unmanaged.passRetained(event)
+        return consumesMatchedEvent ? nil : Unmanaged.passUnretained(event)
     }
 }
