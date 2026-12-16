@@ -212,9 +212,22 @@ public final class ToastManager {
         return container
     }
 
-    /// Show a toast notification.
-    /// - Parameter toast: The toast to display
-    public func show(_ toast: Toast) {
+    public enum Interaction {
+        case doubleClickToDismiss
+        case clickThrough
+    }
+
+    /// The transparent window covers the entire visible screen, not just the label.
+    func configureInteraction(_ interaction: Interaction, window: NSWindow, container: NSView) {
+        window.ignoresMouseEvents = interaction == .clickThrough
+        if interaction == .doubleClickToDismiss {
+            let click = NSClickGestureRecognizer(target: self, action: #selector(toastClicked(_:)))
+            click.numberOfClicksRequired = 2
+            container.addGestureRecognizer(click)
+        }
+    }
+
+    public func show(_ toast: Toast, interaction: Interaction = .doubleClickToDismiss) {
         // Original note preferences (showNoteTost:): read live on every show,
         // like the original's per-call NSUserDefaults reads, so preference
         // edits take effect without restarting the app.
@@ -261,7 +274,6 @@ public final class ToastManager {
         window.level = .popUpMenu
         window.backgroundColor = .clear
         window.hasShadow = false
-        window.ignoresMouseEvents = false
         window.isOpaque = false
         // close() must NOT add an extra release on top of ARC's ownership,
         // otherwise the window is over-released and the next pool pop crashes
@@ -278,13 +290,9 @@ public final class ToastManager {
                                            hiddenIcon: hiddenIcon)
         container.setFrameOrigin(NSPoint(x: origin.x, y: windowSize.height - origin.y - containerHeight))
 
-        // Double-click on the container dismisses the toast
-        let click = NSClickGestureRecognizer(target: self, action: #selector(toastClicked(_:)))
-        click.numberOfClicksRequired = 2
-        container.addGestureRecognizer(click)
-
+        configureInteraction(interaction, window: window, container: container)
         contentView.addSubview(container)
-        window.makeKeyAndOrderFront(nil)
+        window.orderFront(nil)
 
         // Fade in (CTAnimaterFade)
         container.alphaValue = 0

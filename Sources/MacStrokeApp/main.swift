@@ -1124,7 +1124,7 @@ extension AppDelegate: CanvasManagerDelegate {
             duration: TimeInterval(preferences.noteRetentionTime),
             position: pos
         )
-        ToastManager.shared.show(toast)
+        ToastManager.shared.show(toast, interaction: .clickThrough)
     }
 
     /// issue #22 那两条偏好，每次抬手现读（口径同别的模块：偏好现读，不缓存，
