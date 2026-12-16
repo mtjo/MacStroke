@@ -195,7 +195,7 @@ public class EventCapture: NSObject {
         guard !isRunning else { return true }
 
         let callback: CGEventTapCallBack = { _, type, event, refcon in
-            guard let refcon = refcon else { return Unmanaged.passRetained(event) }
+            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
             let capture = Unmanaged<EventCapture>.fromOpaque(refcon).takeUnretainedValue()
             return capture.handleEvent(type: type, event: event)
         }
@@ -284,7 +284,7 @@ public class EventCapture: NSObject {
         if wheelTap != nil { return true }
 
         let callback: CGEventTapCallBack = { _, type, event, refcon in
-            guard let refcon = refcon else { return Unmanaged.passRetained(event) }
+            guard let refcon = refcon else { return Unmanaged.passUnretained(event) }
             let capture = Unmanaged<EventCapture>.fromOpaque(refcon).takeUnretainedValue()
             return capture.handleWheelEvent(type: type, event: event)
         }
@@ -324,7 +324,7 @@ public class EventCapture: NSObject {
         isWheelCaptureArmed = false
     }
 
-    private func handleWheelEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    func handleWheelEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // 主 tap 上咬过的坑在第二条 tap 一模一样：超时/被系统停用通知里带来的 `event`
         // 是合成的伪事件，返回它（retained）会在 runloop callout 结束时被多释放一次 →
         // objc_release 崩溃。只重新上膛，返回 NULL。
@@ -339,14 +339,15 @@ public class EventCapture: NSObject {
         // 窗口外（没按住起始键）/ 总开关关掉 / 读不出方向 —— 都不拦，事件原样交回前台应用。
         guard isWheelCaptureArmed, isEnabled,
               let reading = WheelGestureParser.reading(from: event) else {
-            return Unmanaged.passRetained(event)
+            return Unmanaged.passUnretained(event)
         }
 
         let consumed = wheelDelegate?.eventCapture(self, didScrollWith: reading) ?? false
-        return consumed ? nil : Unmanaged.passRetained(event)
+        return consumed ? nil : Unmanaged.passUnretained(event)
     }
 
-    private func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
+    // CGEventTapCallBack 的原事件由系统持有并释放。原样放行时不能额外 retain。
+    func handleEvent(type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         // Re-enable the tap if the system disabled it due to a timeout or
         // user input, mirroring the original's kCGEventTapDisabledByTimeout
         // handling (which just re-enables and returns NULL).
@@ -364,7 +365,7 @@ public class EventCapture: NSObject {
         }
 
         guard isEnabled else {
-            return Unmanaged.passRetained(event)
+            return Unmanaged.passUnretained(event)
         }
 
         // Only the event types in our mask reach here; convert to AppKit
@@ -398,7 +399,7 @@ public class EventCapture: NSObject {
             button = buttonNumber == 2 ? .middle : .extra(max(buttonNumber, 3))
             phase = type == .otherMouseDown ? .down : (type == .otherMouseUp ? .up : .moved)
         default:
-            return Unmanaged.passRetained(event)
+            return Unmanaged.passUnretained(event)
         }
 
         let mouseEvent = MouseEvent(
@@ -413,7 +414,7 @@ public class EventCapture: NSObject {
             // Swallow the event (return NULL) so it does not reach other apps.
             return nil
         }
-        return Unmanaged.passRetained(event)
+        return Unmanaged.passUnretained(event)
     }
 
     deinit {
