@@ -22,6 +22,23 @@ import AppKit
 @testable import WindowManager
 
 final class ToastLayoutTests: XCTestCase {
+    @MainActor
+    func testGestureFeedbackPassesMouseEventsThroughButScreenshotFeedbackRemainsClickable() {
+        _ = NSApplication.shared
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 80),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        let container = NSView(frame: window.frame)
+        let manager = ToastManager.shared
+        manager.configureInteraction(.clickThrough, window: window, container: container)
+        XCTAssertTrue(window.ignoresMouseEvents)
+        XCTAssertTrue(container.gestureRecognizers.isEmpty)
+
+        manager.configureInteraction(.doubleClickToDismiss, window: window, container: container)
+        XCTAssertFalse(window.ignoresMouseEvents)
+        let click = container.gestureRecognizers.first as? NSClickGestureRecognizer
+        XCTAssertEqual(click?.numberOfClicksRequired, 2)
+    }
+
 
     /// 用户那台机器上的那一条：Monaco 40 + 带文件名的保存提示（34 个字符，单行 865pt）。
     private static let screenshotMessage = "已保存 截图 2026-11-02 at 15.08.47.png"
